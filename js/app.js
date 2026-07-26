@@ -91,21 +91,84 @@ routes.subjects = async () => {
 // folder boundaries. So they live in one list, grouped by subject, and lead the
 // home screen rather than hiding a tap away.
 
+const SORT_KEY = 'ai-notes-todo-sort';
+const todoSort = () => {
+  try { return localStorage.getItem(SORT_KEY) || 'subject'; } catch { return 'subject'; }
+};
+const setTodoSort = (v) => { try { localStorage.setItem(SORT_KEY, v); } catch {} };
+
+// One row renderer for both the grouped and flat views.
+function todoRow(a, { subjectName = null, onChange }) {
+  const now = Date.now();
+  const overdue = a.status === 'open' && a.due && a.due < now;
+  const row = el(`<div class="todo-item ${a.status === 'done' ? 'done' : ''}">
+    <button class="check" aria-label="Toggle complete">${a.status === 'done' ? '✓' : ''}</button>
+    <div class="todo-body">
+      <div class="todo-text"></div>
+      <div class="todo-sub"></div>
+    </div>
+    <div class="todo-meta"></div>
+  </div>`);
+
+  if (a.priority && a.priority !== 'none') {
+    row.classList.add('pr-' + a.priority);
+    row.prepend(el(`<span class="pflag pf-${a.priority}" title="${a.priority} priority"></span>`));
+  }
+
+  row.querySelector('.todo-text').textContent = a.text;
+
+  const sub = row.querySelector('.todo-sub');
+  if (subjectName) sub.textContent = subjectName;
+  else sub.remove();
+
+  const meta = row.querySelector('.todo-meta');
+  if (a.due) {
+    const d = el(`<span class="due ${overdue ? 'overdue' : ''}"></span>`);
+    d.textContent = new Date(a.due).toLocaleDateString(undefined,
+      { month: 'short', day: 'numeric' });
+    meta.appendChild(d);
+  }
+  if (a.recurrence && a.recurrence !== 'none') {
+    const r = el(`<span class="repeat" title="Repeats"></span>`);
+    r.textContent = '↻ ' + (RECURRENCES.find((x) => x.id === a.recurrence)?.label || '');
+    meta.appendChild(r);
+  }
+
+  row.querySelector('.check').onclick = async () => {
+    if (a.status === 'done') await reopenAction(a); else await completeAction(a);
+    onChange();
+  };
+  // Tapping the text opens the editor — the AI cannot be relied on for urgency
+  // or dates, so correcting them has to be one tap away.
+  row.querySelector('.todo-body').onclick = async () => {
+    const changed = await editTodoFlow(a);
+    if (changed) onChange();
+  };
+  return row;
+}
+
 async function renderTodoBlock(host, { compact = false } = {}) {
   const all = await listActions();
   const now = Date.now();
   const shown = visibleActions(all, now);
   const subjects = await listSubjects();
   const byId = Object.fromEntries(subjects.map((s) => [s.id, s]));
+  const mode = todoSort();
 
   const open = shown.filter((a) => a.status === 'open');
   const done = shown.filter((a) => a.status === 'done');
+  const rerender = () => renderTodoBlock(host, { compact });
 
   host.innerHTML = '';
   const wrap = el(`<div class="todo-block">
     <div class="todo-head">
       <h2 class="section-h">To do${open.length ? ` <span class="count">${open.length}</span>` : ''}</h2>
       <div class="todo-head-actions">
+        <select class="sortsel" id="sort">
+          <option value="subject">By subject</option>
+          <option value="priority">By priority</option>
+          <option value="due">By due date</option>
+        </select>
         <button class="btn ghost small" id="addTodo">+ Add</button>
         ${compact ? '<button class="btn ghost small" id="allTodos">Open list</button>' : ''}
       </div>
@@ -113,69 +176,52 @@ async function renderTodoBlock(host, { compact = false } = {}) {
     <div class="todo-groups" id="groups"></div>
   </div>`);
   host.appendChild(wrap);
+  wrap.querySelector('#sort').value = mode;
+  wrap.querySelector('#sort').onchange = (e) => { setTodoSort(e.target.value); rerender(); };
 
   const groups = wrap.querySelector('#groups');
 
   if (!open.length && !done.length) {
     groups.appendChild(el(`<div class="todo-empty muted">
       Nothing to do yet. Action items are pulled out of your notes automatically —
-      or add one yourself.
+      or add one yourself. A to-do does not need a subject.
     </div>`));
   }
 
-  // Group by subject, subjects alphabetical, undated last within each group.
-  const order = [...new Set(shown.map((a) => a.subjectId))]
-    .sort((a, b) => (byId[a]?.name || '').localeCompare(byId[b]?.name || ''));
+  const pool = compact ? shown.filter((a) => a.status === 'open') : shown;
 
-  for (const sid of order) {
-    let items = shown.filter((a) => a.subjectId === sid);
-    if (compact) items = items.filter((a) => a.status === 'open');
-    if (!items.length) continue;
+  if (mode === 'subject') {
+    // Grouped. Subjects alphabetical; unassigned last, because it is a catch-all
+    // rather than a project.
+    const ids = [...new Set(pool.map((a) => a.subjectId || ''))]
+      .sort((a, b) => {
+        if (!a) return 1;
+        if (!b) return -1;
+        return (byId[a]?.name || '').localeCompare(byId[b]?.name || '');
+      });
 
-    items.sort((a, b) => {
-      if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
-      if (a.due && b.due) return a.due - b.due;
-      if (a.due) return -1;
-      if (b.due) return 1;
-      return a.createdAt - b.createdAt;
-    });
-
-    const g = el(`<div class="todo-group">
-      <div class="todo-subject"></div>
-      <div class="todo-items"></div>
-    </div>`);
-    g.querySelector('.todo-subject').textContent = byId[sid]?.name || 'Unassigned';
-    const list = g.querySelector('.todo-items');
-
-    for (const a of items) {
-      const overdue = a.status === 'open' && a.due && a.due < now;
-      const row = el(`<div class="todo-item ${a.status === 'done' ? 'done' : ''}">
-        <button class="check" aria-label="Toggle complete">${a.status === 'done' ? '✓' : ''}</button>
-        <div class="todo-text"></div>
-        <div class="todo-meta"></div>
+    for (const sid of ids) {
+      const items = sortActions(pool.filter((a) => (a.subjectId || '') === sid), mode);
+      if (!items.length) continue;
+      const g = el(`<div class="todo-group">
+        <div class="todo-subject"></div><div class="todo-items"></div>
       </div>`);
-      row.querySelector('.todo-text').textContent = a.text;
-
-      const meta = row.querySelector('.todo-meta');
-      if (a.due) {
-        const d = el(`<span class="due ${overdue ? 'overdue' : ''}"></span>`);
-        d.textContent = new Date(a.due).toLocaleDateString(undefined,
-          { month: 'short', day: 'numeric' });
-        meta.appendChild(d);
-      }
-      if (a.recurrence && a.recurrence !== 'none') {
-        const r = el(`<span class="repeat" title="Repeats"></span>`);
-        r.textContent = '↻ ' + (RECURRENCES.find((x) => x.id === a.recurrence)?.label || '');
-        meta.appendChild(r);
-      }
-
-      row.querySelector('.check').onclick = async () => {
-        if (a.status === 'done') await reopenAction(a);
-        else await completeAction(a);
-        renderTodoBlock(host, { compact });
-      };
-      list.appendChild(row);
+      g.querySelector('.todo-subject').textContent =
+        sid ? (byId[sid]?.name || 'Unknown subject') : 'No subject';
+      if (!sid) g.querySelector('.todo-subject').classList.add('muted');
+      const list = g.querySelector('.todo-items');
+      items.forEach((a) => list.appendChild(todoRow(a, { onChange: rerender })));
+      groups.appendChild(g);
     }
+  } else {
+    // Flat, cross-subject. Subject shown per row so nothing loses context.
+    const items = sortActions(pool, mode);
+    const g = el(`<div class="todo-group"><div class="todo-items"></div></div>`);
+    const list = g.querySelector('.todo-items');
+    items.forEach((a) => list.appendChild(todoRow(a, {
+      subjectName: a.subjectId ? (byId[a.subjectId]?.name || null) : null,
+      onChange: rerender,
+    })));
     groups.appendChild(g);
   }
 
@@ -186,7 +232,7 @@ async function renderTodoBlock(host, { compact = false } = {}) {
 
   wrap.querySelector('#addTodo').onclick = async () => {
     const made = await addTodoFlow();
-    if (made) renderTodoBlock(host, { compact });
+    if (made) rerender();
   };
   const allBtn = wrap.querySelector('#allTodos');
   if (allBtn) allBtn.onclick = () => go('todos');
@@ -207,38 +253,77 @@ routes.todos = async () => {
   document.getElementById('back').onclick = () => go('subjects');
 };
 
-async function addTodoFlow() {
+// Shared form for adding and editing. `existing` null means create.
+async function todoForm(existing) {
   const subjects = await listSubjects();
-  if (!subjects.length) {
-    alert('Create a subject first — every to-do belongs to one.');
-    return null;
-  }
+  const isEdit = !!existing;
+
   return new Promise((resolve) => {
     openModal((box, close) => {
       box.innerHTML = `
-        <h2>New to-do</h2>
+        <h2>${isEdit ? 'Edit to-do' : 'New to-do'}</h2>
         <label class="field-label">What needs doing?</label>
         <input class="field" id="txt" placeholder="e.g. Chase the GC for the roof bid" autocomplete="off">
-        <label class="field-label">Subject</label>
+
+        <label class="field-label">Priority</label>
+        <div class="prio-row" id="prio"></div>
+
+        <label class="field-label">Due date</label>
+        <div class="key-row">
+          <input class="field" id="due" type="date">
+          <button class="btn ghost" id="clearDue" type="button">Clear</button>
+        </div>
+
+        <label class="field-label">Subject <span class="muted">(optional)</span></label>
         <select class="field" id="subj"></select>
-        <label class="field-label">Due date (optional)</label>
-        <input class="field" id="due" type="date">
+
         <label class="field-label">Repeat</label>
         <select class="field" id="rec"></select>
+
         <div class="modal-actions">
+          ${isEdit ? '<button class="btn danger" id="del" style="margin-right:auto">Delete</button>' : ''}
           <button class="btn ghost" id="cancel">Cancel</button>
-          <button class="btn primary" id="save" disabled>Add</button>
+          <button class="btn primary" id="save" ${isEdit ? '' : 'disabled'}>${isEdit ? 'Save' : 'Add'}</button>
         </div>`;
 
       const txt = box.querySelector('#txt');
       const saveBtn = box.querySelector('#save');
+      txt.value = existing?.text || '';
       txt.addEventListener('input', () => { saveBtn.disabled = !txt.value.trim(); });
       setTimeout(() => txt.focus(), 50);
 
+      // Priority as buttons, not a dropdown — it is set often and wants one tap.
+      let priority = existing?.priority || 'none';
+      const prioRow = box.querySelector('#prio');
+      PRIORITIES.forEach((p) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'prio p-' + p.id + (p.id === priority ? ' on' : '');
+        b.textContent = p.label;
+        b.onclick = () => {
+          priority = p.id;
+          prioRow.querySelectorAll('.prio').forEach((x) => x.classList.remove('on'));
+          b.classList.add('on');
+        };
+        prioRow.appendChild(b);
+      });
+
+      const dueInput = box.querySelector('#due');
+      if (existing?.due) {
+        const d = new Date(existing.due);
+        dueInput.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+          .toISOString().slice(0, 10);
+      }
+      box.querySelector('#clearDue').onclick = () => { dueInput.value = ''; };
+
       const subjSel = box.querySelector('#subj');
+      const none = document.createElement('option');
+      none.value = ''; none.textContent = 'No subject';
+      subjSel.appendChild(none);
       subjects.forEach((s) => {
         const o = document.createElement('option');
         o.value = s.id; o.textContent = s.name;
+        if (existing?.subjectId === s.id) o.selected = true;
         subjSel.appendChild(o);
       });
 
@@ -246,24 +331,41 @@ async function addTodoFlow() {
       RECURRENCES.forEach((r) => {
         const o = document.createElement('option');
         o.value = r.id; o.textContent = r.label;
+        if ((existing?.recurrence || 'none') === r.id) o.selected = true;
         recSel.appendChild(o);
       });
 
       box.querySelector('#cancel').onclick = () => { close(); resolve(null); };
+
+      const delBtn = box.querySelector('#del');
+      if (delBtn) delBtn.onclick = async () => {
+        if (!confirm('Delete this to-do?')) return;
+        await store.del('actions', existing.id);
+        close();
+        resolve('deleted');
+      };
+
       saveBtn.onclick = async () => {
-        const dueVal = box.querySelector('#due').value;
-        const a = await createAction({
-          subjectId: subjSel.value,
-          text: txt.value,
+        const dueVal = dueInput.value;
+        const fields = {
+          text: txt.value.trim(),
+          priority,
           due: dueVal ? Date.parse(dueVal + 'T12:00:00') : null,
           recurrence: recSel.value,
-        });
+          subjectId: subjSel.value || null,
+        };
+        const result = isEdit
+          ? await updateAction(existing, fields)
+          : await createAction(fields);
         close();
-        resolve(a);
+        resolve(result);
       };
     });
   });
 }
+
+const addTodoFlow = () => todoForm(null);
+const editTodoFlow = (a) => todoForm(a);
 
 // A modal, not prompt(). prompt() is a single line, cannot be styled, and is
 // genuinely painful on an iPad keyboard.
@@ -632,7 +734,8 @@ routes.preview = async () => {
         for (const item of result.actionItems || []) {
           await createAction({
             subjectId: s.subjectId, text: item.text,
-            due: item.due || null, noteId: note.id,
+            due: item.due || null, priority: item.priority || 'none',
+            noteId: note.id,
           });
         }
       } catch (err) {
@@ -787,7 +890,8 @@ async function processPending() {
         if (existing.some((a) => a.noteId === n.id && a.text === item.text)) continue;
         await createAction({
           subjectId: n.subjectId, text: item.text,
-          due: item.due || null, noteId: n.id,
+          due: item.due || null, priority: item.priority || 'none',
+          noteId: n.id,
         });
       }
     } catch {

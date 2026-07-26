@@ -110,6 +110,17 @@ async function saveNote(note) {
 
 // ---- action items ----------------------------------------------------------
 
+// rank drives sorting; lower sorts first
+const PRIORITIES = [
+  { id: 'high', label: 'High', rank: 0 },
+  { id: 'medium', label: 'Medium', rank: 1 },
+  { id: 'low', label: 'Low', rank: 2 },
+  { id: 'none', label: 'None', rank: 3 },
+];
+
+const priorityRank = (p) =>
+  (PRIORITIES.find((x) => x.id === p) || PRIORITIES[3]).rank;
+
 const RECURRENCES = [
   { id: 'none', label: 'Does not repeat' },
   { id: 'daily', label: 'Daily' },
@@ -134,23 +145,61 @@ function advanceDate(ts, recurrence) {
   return d.getTime();
 }
 
+// subjectId is optional by design. A to-do that does not belong to any project is
+// still a to-do; forcing a subject just makes people avoid capturing it.
 async function createAction({
-  subjectId, text, due = null, recurrence = 'none',
-  noteId = null, seriesId = null, visibleFrom = Date.now(),
+  subjectId = null, text, due = null, recurrence = 'none',
+  priority = 'none', noteId = null, seriesId = null, visibleFrom = Date.now(),
 }) {
   const a = {
     id: uid('act'),
-    subjectId, text: String(text).trim(),
+    subjectId: subjectId || null,
+    text: String(text).trim(),
     status: 'open',
     createdAt: Date.now(),
     completedAt: null,
-    due, recurrence,
+    due, recurrence, priority,
     noteId,
     seriesId: seriesId || uid('series'),
     visibleFrom,
   };
   await store.put('actions', a);
   return a;
+}
+
+async function updateAction(action, changes) {
+  Object.assign(action, changes);
+  await store.put('actions', action);
+  return action;
+}
+
+// Sorting used by every view. Completed items always sink to the bottom.
+function sortActions(items, mode) {
+  // Returns 0 when both are undated so the caller's next criterion can decide.
+  // Returning createdAt here would swallow the priority tiebreak.
+  const byDue = (a, b) => {
+    if (a.due && b.due) return a.due - b.due;
+    if (a.due) return -1;                 // dated before undated
+    if (b.due) return 1;
+    return 0;
+  };
+  const byPriority = (a, b) => priorityRank(a.priority) - priorityRank(b.priority);
+  const byAge = (a, b) => (a.createdAt || 0) - (b.createdAt || 0);
+
+  return [...items].sort((a, b) => {
+    // Completed always sinks, whatever the mode.
+    if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
+
+    const order = mode === 'due'
+      ? [byDue, byPriority, byAge]
+      : [byPriority, byDue, byAge];   // 'priority' and grouped 'subject' view
+
+    for (const cmp of order) {
+      const d = cmp(a, b);
+      if (d) return d;
+    }
+    return 0;
+  });
 }
 
 const listActions = () => store.all('actions');
@@ -177,6 +226,7 @@ async function completeAction(action) {
         text: action.text,
         due: next,
         recurrence: action.recurrence,
+        priority: action.priority,
         noteId: action.noteId,
         seriesId: action.seriesId,
         visibleFrom: next,

@@ -163,6 +163,11 @@ ACTION ITEM RULES:
   "end of month" against that. If there is no date, use null.
 - Do not invent actions. A note with nothing to do returns an empty array.
 - Do not pad the list. Two real actions beat six vague ones.
+- Set priority ONLY when the note actually signals urgency — "urgent", "ASAP",
+  "critical", underlining, exclamation marks, or a hard imminent deadline. Use
+  "high", "medium" or "low". When there is no such signal use "none". Do not
+  invent urgency; the user sets priority themselves and a wrong guess is worse
+  than no guess.
 
 Respond with ONLY a JSON object, no prose:
 {
@@ -170,7 +175,9 @@ Respond with ONLY a JSON object, no prose:
   "summary": "a few sentences",
   "subcategoryIds": ["id", ...],
   "proposedSubcategory": null,
-  "actionItems": [{ "text": "Chase the GC for the roof bid", "due": "2026-08-01" }]
+  "actionItems": [
+    { "text": "Chase the GC for the roof bid", "due": "2026-08-01", "priority": "none" }
+  ]
 }`.trim();
 }
 
@@ -232,6 +239,7 @@ async function realProcessBand({ subject, subcategories, imageDataUrl, typedText
         text: String(a.text).trim(),
         // Reject anything unparseable rather than storing a bogus date.
         due: a.due && !isNaN(Date.parse(a.due)) ? Date.parse(a.due) : null,
+        priority: ['high', 'medium', 'low'].includes(a.priority) ? a.priority : 'none',
       })),
     mock: false,
   };
