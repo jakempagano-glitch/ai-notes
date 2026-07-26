@@ -96,6 +96,25 @@ body{
 .weight span{background:var(--ink);border-radius:50%;display:block}
 .weight.selected{background:var(--accent-soft);border-color:var(--accent)}
 
+/* ---- tutorial coach marks ---- */
+.tour-back{position:fixed;inset:0;z-index:300}
+.tour-back-dim{background:rgba(18,32,58,.62)}
+.tour-hole{
+  position:fixed;border-radius:12px;z-index:301;pointer-events:none;
+  box-shadow:0 0 0 9999px rgba(18,32,58,.62);
+  border:2px solid var(--accent)
+}
+.tour-tip{
+  position:fixed;z-index:302;max-width:340px;background:#fff;border-radius:16px;
+  padding:17px 18px;box-shadow:0 16px 44px rgba(0,0,0,.3)
+}
+.tour-count{font-size:11px;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--muted);margin-bottom:6px}
+.tour-tip h3{margin:0 0 7px;font-size:17px}
+.tour-tip p{margin:0;font-size:14.5px;line-height:1.5;color:#3a4354;white-space:pre-line}
+.tour-actions{display:flex;justify-content:space-between;align-items:center;
+  gap:10px;margin-top:15px}
+
 /* ---- modal ---- */
 .modal-back{
   position:fixed;inset:0;background:rgba(18,32,58,.42);z-index:200;

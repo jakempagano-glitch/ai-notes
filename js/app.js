@@ -15,6 +15,7 @@ function render() {
   // and clear any stray drag ghost before swapping screens.
   if (state.chips) { state.chips.detach(); state.chips = null; }
   document.querySelectorAll('.chip-ghost').forEach((g) => { g.style.display = 'none'; });
+  Tour._teardown();   // coach marks are positioned against the outgoing screen
 
   const [name, id] = (location.hash.replace('#', '') || 'subjects').split(':');
   (routes[name] || routes.subjects)({ id });
@@ -76,6 +77,8 @@ routes.subjects = async () => {
     if (s) render();
   };
   document.getElementById('settings').onclick = () => go('settings');
+
+  Tour.maybeStart('subjects');
 };
 
 // A modal, not prompt(). prompt() is a single line, cannot be styled, and is
@@ -342,6 +345,8 @@ routes.note = async () => {
   });
   selectTool('pen');
 
+  Tour.maybeStart('note');
+
   document.getElementById('back').onclick = () => go('subjects');
   doneBtn.onclick = () => {
     // Typed blocks are painted into the page image AND passed along as real text.
@@ -530,12 +535,14 @@ routes.settings = async () => {
       <div class="pad">
         <p class="muted">This build uses a <strong>mock AI</strong>. No API key is
           needed and nothing leaves your device. The Claude client arrives in task 7.</p>
+        <button class="btn ghost" id="tutorial">Replay tutorial</button>
         <button class="btn ghost" id="export">Export all data</button>
         <button class="btn danger" id="clear">Clear all data</button>
       </div>
     </div>`));
 
   document.getElementById('back').onclick = () => go('subjects');
+  document.getElementById('tutorial').onclick = () => Tour.restart();
   document.getElementById('export').onclick = async () => {
     const data = await store.exportAll();
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
