@@ -28,6 +28,12 @@ async function mockProcessBand({ subject, subcategories, typedText }) {
       : 'Mock summary. Add an API key in Settings for real summaries.',
     subcategoryIds: picked,
     proposedSubcategory: null,
+    actionItems: source
+      ? source.split('\n')
+          .filter((l) => /^\s*(todo|to do|action|follow up|f\/u)\b/i.test(l))
+          .map((l) => ({ text: l.replace(/^\s*\W*\w+[:\-]?\s*/, '').trim(), due: null }))
+          .filter((a) => a.text)
+      : [],
     mock: true,
   };
 }

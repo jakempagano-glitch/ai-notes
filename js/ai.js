@@ -151,12 +151,26 @@ SUMMARY RULES:
   the note makes them clear), but never present an inference as something written.
 - Keep it proportionate: a three-line note gets a one-line summary.
 
+ACTION ITEM RULES:
+- Extract things the writer actually has to DO. A commitment, task, or follow-up.
+- Distinguish an action from a fact. "Send the lender the package by Friday" is an
+  action. "The reforecast is due Friday" is a fact, not an action.
+- An item struck through is already DONE. Do not extract it as an open action.
+- Write each item as a short imperative starting with a verb: "Chase the GC for the
+  roof bid", not "GC bid outstanding".
+- If a due date is written or clearly implied, include it as YYYY-MM-DD. Today is
+  ${new Date().toISOString().slice(0, 10)}; resolve relative dates like "Friday" or
+  "end of month" against that. If there is no date, use null.
+- Do not invent actions. A note with nothing to do returns an empty array.
+- Do not pad the list. Two real actions beat six vague ones.
+
 Respond with ONLY a JSON object, no prose:
 {
   "transcript": "verbatim text with uncertainty markers",
   "summary": "a few sentences",
   "subcategoryIds": ["id", ...],
-  "proposedSubcategory": null
+  "proposedSubcategory": null,
+  "actionItems": [{ "text": "Chase the GC for the roof bid", "due": "2026-08-01" }]
 }`.trim();
 }
 
@@ -212,6 +226,13 @@ async function realProcessBand({ subject, subcategories, imageDataUrl, typedText
     summary: String(parsed.summary ?? ''),
     subcategoryIds: (parsed.subcategoryIds || []).filter((id) => validIds.has(id)),
     proposedSubcategory: parsed.proposedSubcategory || null,
+    actionItems: (parsed.actionItems || [])
+      .filter((a) => a && String(a.text || '').trim())
+      .map((a) => ({
+        text: String(a.text).trim(),
+        // Reject anything unparseable rather than storing a bogus date.
+        due: a.due && !isNaN(Date.parse(a.due)) ? Date.parse(a.due) : null,
+      })),
     mock: false,
   };
 }

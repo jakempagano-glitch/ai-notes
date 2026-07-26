@@ -200,6 +200,41 @@ canvas.ink{display:block;touch-action:none;position:relative;z-index:1}
 }
 .band-img{display:block;width:100%}
 
+/* ---- to-do list ---- */
+.section-h{
+  font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);
+  margin:6px 0 2px;font-weight:700
+}
+.todo-block{margin-bottom:6px}
+.todo-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.todo-head-actions{display:flex;gap:6px}
+.count{
+  display:inline-block;background:var(--accent);color:#fff;border-radius:999px;
+  padding:1px 7px;font-size:11px;margin-left:4px;letter-spacing:0
+}
+.todo-groups{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.todo-group{background:#fff;border:1px solid var(--line);border-radius:14px;padding:11px 13px}
+.todo-subject{font-weight:650;font-size:14px;margin-bottom:6px}
+.todo-items{display:flex;flex-direction:column;gap:2px}
+.todo-item{display:flex;align-items:flex-start;gap:9px;padding:5px 0}
+.todo-item .check{
+  width:22px;height:22px;flex:0 0 auto;border:1.5px solid var(--line);
+  border-radius:6px;background:#fff;cursor:pointer;color:var(--accent);
+  font-size:14px;line-height:1;padding:0;margin-top:1px
+}
+.todo-item.done .check{background:var(--accent-soft);border-color:var(--accent)}
+.todo-text{flex:1;font-size:15px;line-height:1.35}
+.todo-item.done .todo-text{text-decoration:line-through;color:var(--muted)}
+.todo-meta{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:0 0 auto}
+.due{font-size:12px;color:var(--muted);white-space:nowrap}
+.due.overdue{color:var(--danger);font-weight:650}
+.repeat{font-size:11px;color:var(--muted);white-space:nowrap}
+.todo-empty{
+  background:#fff;border:1px dashed var(--line);border-radius:14px;padding:16px;
+  font-size:14px
+}
+.pad-sm{padding:2px 2px 0}
+
 /* ---- settings ---- */
 .settings h3{margin:22px 0 5px;font-size:15px}
 .settings h3:first-of-type{margin-top:14px}

@@ -46,12 +46,17 @@ routes.subjects = async () => {
         <h1>Subjects</h1>
         <button class="btn ghost" id="settings">Settings</button>
       </header>
-      <div class="list" id="list"></div>
+      <div class="list" id="list">
+        <div id="todoBlock"></div>
+        <h2 class="section-h">Subjects</h2>
+      </div>
       <div class="fabs">
         <button class="btn ghost" id="newSubject">+ New subject</button>
         <button class="btn primary" id="newNote">New Note</button>
       </div>
     </div>`));
+
+  await renderTodoBlock(document.getElementById('todoBlock'), { compact: true });
 
   const list = document.getElementById('list');
   if (!rows.length) {
@@ -80,6 +85,185 @@ routes.subjects = async () => {
 
   Tour.maybeStart('subjects');
 };
+
+// ------------------------------------------------------------- to-do list --
+// Action items are cross-subject by nature: what you owe people does not respect
+// folder boundaries. So they live in one list, grouped by subject, and lead the
+// home screen rather than hiding a tap away.
+
+async function renderTodoBlock(host, { compact = false } = {}) {
+  const all = await listActions();
+  const now = Date.now();
+  const shown = visibleActions(all, now);
+  const subjects = await listSubjects();
+  const byId = Object.fromEntries(subjects.map((s) => [s.id, s]));
+
+  const open = shown.filter((a) => a.status === 'open');
+  const done = shown.filter((a) => a.status === 'done');
+
+  host.innerHTML = '';
+  const wrap = el(`<div class="todo-block">
+    <div class="todo-head">
+      <h2 class="section-h">To do${open.length ? ` <span class="count">${open.length}</span>` : ''}</h2>
+      <div class="todo-head-actions">
+        <button class="btn ghost small" id="addTodo">+ Add</button>
+        ${compact ? '<button class="btn ghost small" id="allTodos">Open list</button>' : ''}
+      </div>
+    </div>
+    <div class="todo-groups" id="groups"></div>
+  </div>`);
+  host.appendChild(wrap);
+
+  const groups = wrap.querySelector('#groups');
+
+  if (!open.length && !done.length) {
+    groups.appendChild(el(`<div class="todo-empty muted">
+      Nothing to do yet. Action items are pulled out of your notes automatically —
+      or add one yourself.
+    </div>`));
+  }
+
+  // Group by subject, subjects alphabetical, undated last within each group.
+  const order = [...new Set(shown.map((a) => a.subjectId))]
+    .sort((a, b) => (byId[a]?.name || '').localeCompare(byId[b]?.name || ''));
+
+  for (const sid of order) {
+    let items = shown.filter((a) => a.subjectId === sid);
+    if (compact) items = items.filter((a) => a.status === 'open');
+    if (!items.length) continue;
+
+    items.sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
+      if (a.due && b.due) return a.due - b.due;
+      if (a.due) return -1;
+      if (b.due) return 1;
+      return a.createdAt - b.createdAt;
+    });
+
+    const g = el(`<div class="todo-group">
+      <div class="todo-subject"></div>
+      <div class="todo-items"></div>
+    </div>`);
+    g.querySelector('.todo-subject').textContent = byId[sid]?.name || 'Unassigned';
+    const list = g.querySelector('.todo-items');
+
+    for (const a of items) {
+      const overdue = a.status === 'open' && a.due && a.due < now;
+      const row = el(`<div class="todo-item ${a.status === 'done' ? 'done' : ''}">
+        <button class="check" aria-label="Toggle complete">${a.status === 'done' ? '✓' : ''}</button>
+        <div class="todo-text"></div>
+        <div class="todo-meta"></div>
+      </div>`);
+      row.querySelector('.todo-text').textContent = a.text;
+
+      const meta = row.querySelector('.todo-meta');
+      if (a.due) {
+        const d = el(`<span class="due ${overdue ? 'overdue' : ''}"></span>`);
+        d.textContent = new Date(a.due).toLocaleDateString(undefined,
+          { month: 'short', day: 'numeric' });
+        meta.appendChild(d);
+      }
+      if (a.recurrence && a.recurrence !== 'none') {
+        const r = el(`<span class="repeat" title="Repeats"></span>`);
+        r.textContent = '↻ ' + (RECURRENCES.find((x) => x.id === a.recurrence)?.label || '');
+        meta.appendChild(r);
+      }
+
+      row.querySelector('.check').onclick = async () => {
+        if (a.status === 'done') await reopenAction(a);
+        else await completeAction(a);
+        renderTodoBlock(host, { compact });
+      };
+      list.appendChild(row);
+    }
+    groups.appendChild(g);
+  }
+
+  if (compact && done.length) {
+    groups.appendChild(el(`<div class="muted small pad-sm">
+      ${done.length} completed — see the full list.</div>`));
+  }
+
+  wrap.querySelector('#addTodo').onclick = async () => {
+    const made = await addTodoFlow();
+    if (made) renderTodoBlock(host, { compact });
+  };
+  const allBtn = wrap.querySelector('#allTodos');
+  if (allBtn) allBtn.onclick = () => go('todos');
+}
+
+routes.todos = async () => {
+  app.innerHTML = '';
+  app.appendChild(el(`
+    <div class="screen">
+      <header class="bar">
+        <button class="btn ghost" id="back">Subjects</button>
+        <h1>To do</h1>
+        <span></span>
+      </header>
+      <div class="list" id="host"></div>
+    </div>`));
+  await renderTodoBlock(document.getElementById('host'), { compact: false });
+  document.getElementById('back').onclick = () => go('subjects');
+};
+
+async function addTodoFlow() {
+  const subjects = await listSubjects();
+  if (!subjects.length) {
+    alert('Create a subject first — every to-do belongs to one.');
+    return null;
+  }
+  return new Promise((resolve) => {
+    openModal((box, close) => {
+      box.innerHTML = `
+        <h2>New to-do</h2>
+        <label class="field-label">What needs doing?</label>
+        <input class="field" id="txt" placeholder="e.g. Chase the GC for the roof bid" autocomplete="off">
+        <label class="field-label">Subject</label>
+        <select class="field" id="subj"></select>
+        <label class="field-label">Due date (optional)</label>
+        <input class="field" id="due" type="date">
+        <label class="field-label">Repeat</label>
+        <select class="field" id="rec"></select>
+        <div class="modal-actions">
+          <button class="btn ghost" id="cancel">Cancel</button>
+          <button class="btn primary" id="save" disabled>Add</button>
+        </div>`;
+
+      const txt = box.querySelector('#txt');
+      const saveBtn = box.querySelector('#save');
+      txt.addEventListener('input', () => { saveBtn.disabled = !txt.value.trim(); });
+      setTimeout(() => txt.focus(), 50);
+
+      const subjSel = box.querySelector('#subj');
+      subjects.forEach((s) => {
+        const o = document.createElement('option');
+        o.value = s.id; o.textContent = s.name;
+        subjSel.appendChild(o);
+      });
+
+      const recSel = box.querySelector('#rec');
+      RECURRENCES.forEach((r) => {
+        const o = document.createElement('option');
+        o.value = r.id; o.textContent = r.label;
+        recSel.appendChild(o);
+      });
+
+      box.querySelector('#cancel').onclick = () => { close(); resolve(null); };
+      saveBtn.onclick = async () => {
+        const dueVal = box.querySelector('#due').value;
+        const a = await createAction({
+          subjectId: subjSel.value,
+          text: txt.value,
+          due: dueVal ? Date.parse(dueVal + 'T12:00:00') : null,
+          recurrence: recSel.value,
+        });
+        close();
+        resolve(a);
+      };
+    });
+  });
+}
 
 // A modal, not prompt(). prompt() is a single line, cannot be styled, and is
 // genuinely painful on an iPad keyboard.
@@ -445,6 +629,12 @@ routes.preview = async () => {
           status: 'processed',
           mock: !!result.mock,
         });
+        for (const item of result.actionItems || []) {
+          await createAction({
+            subjectId: s.subjectId, text: item.text,
+            due: item.due || null, noteId: note.id,
+          });
+        }
       } catch (err) {
         Object.assign(note, {
           status: 'failed',
@@ -590,6 +780,16 @@ async function processPending() {
         status: 'processed', mock: !!result.mock, error: null,
       });
       await saveNote(n);
+      // Only create actions on the retry that actually succeeds, so a note that
+      // failed twice does not end up with duplicated to-dos.
+      const existing = await store.where('actions', 'subjectId', n.subjectId);
+      for (const item of result.actionItems || []) {
+        if (existing.some((a) => a.noteId === n.id && a.text === item.text)) continue;
+        await createAction({
+          subjectId: n.subjectId, text: item.text,
+          due: item.due || null, noteId: n.id,
+        });
+      }
     } catch {
       // Leave it queued. The next launch or reconnect tries again.
     }
