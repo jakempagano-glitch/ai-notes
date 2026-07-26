@@ -1,0 +1,146 @@
+:root{
+  --bg:#f4f1ea; --paper:#fdf9e3; --ink:#12203a; --line:#d9d2c0;
+  --accent:#2f6f4f; --accent-soft:#e3efe7; --danger:#a3341f; --muted:#6d685c;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overscroll-behavior:none}
+body{
+  background:var(--bg); color:var(--ink);
+  font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+#app{height:100%}
+.screen{display:flex;flex-direction:column;height:100vh;height:100dvh}
+.hidden{display:none!important}
+.muted{color:var(--muted)}
+.pad{padding:12px 18px}
+
+.bar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 16px;background:#fff;border-bottom:1px solid var(--line);
+  flex:0 0 auto;
+}
+.bar h1{font-size:17px;margin:0;font-weight:650}
+
+.btn{
+  border:1px solid transparent;border-radius:10px;padding:9px 15px;
+  font-size:15px;font-weight:600;cursor:pointer;background:#eee;color:var(--ink);
+}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.primary:disabled{background:#c9cdc9;color:#8b8f8b;cursor:not-allowed}
+.btn.ghost{background:transparent;border-color:var(--line)}
+.btn.danger{background:transparent;border-color:var(--danger);color:var(--danger)}
+.btn.small{padding:5px 10px;font-size:13px}
+
+.tools{display:flex;gap:6px}
+.tool{
+  border:1px solid var(--line);background:#fff;border-radius:9px;
+  padding:7px 12px;font-size:14px;cursor:pointer
+}
+.tool.selected{background:var(--accent-soft);border-color:var(--accent)}
+
+.list{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.card{
+  width:100%;text-align:left;background:#fff;border:1px solid var(--line);
+  border-radius:14px;padding:15px 17px;cursor:pointer
+}
+.card-title{font-weight:650;font-size:17px}
+.card-meta{color:var(--muted);font-size:13px;margin-top:3px}
+.empty{text-align:center;color:var(--muted);padding:60px 20px}
+
+.fabs{
+  display:flex;gap:10px;justify-content:flex-end;padding:14px 16px;
+  border-top:1px solid var(--line);background:#fff
+}
+
+/* ---- note capture ---- */
+.chiprow{
+  display:flex;gap:8px;padding:10px 16px;overflow-x:auto;background:#fff;
+  border-bottom:1px solid var(--line);flex:0 0 auto
+}
+.chip{
+  flex:0 0 auto;border:1px solid var(--line);background:#fff;border-radius:999px;
+  padding:8px 15px;font-size:14px;font-weight:600;cursor:grab;touch-action:none;
+}
+.chip.selected{background:var(--accent);color:#fff;border-color:var(--accent)}
+.chip.armed{outline:2px dashed var(--accent);outline-offset:2px}
+.chip-add{border-style:dashed;color:var(--muted)}
+/* Single reusable ghost, hidden rather than destroyed. Never more than one. */
+.chip-ghost{
+  position:fixed;transform:translate(-50%,-50%);z-index:99;pointer-events:none;
+  background:var(--accent);color:#fff;border-radius:999px;padding:8px 15px;
+  font-size:14px;font-weight:600;opacity:.92;white-space:nowrap
+}
+
+.hint{
+  padding:7px 16px;font-size:13px;color:var(--muted);background:#fff;
+  border-bottom:1px solid var(--line)
+}
+.hint.warn{color:var(--danger)}
+
+.pagewrap{flex:1;overflow:auto;padding:16px;-webkit-overflow-scrolling:touch}
+.page{
+  position:relative;background:var(--paper);border:1px solid var(--line);
+  border-radius:8px;margin:0 auto;max-width:900px;
+  background-image:repeating-linear-gradient(
+    transparent,transparent 37px,#e5dfc8 37px,#e5dfc8 38px);
+}
+canvas.ink{display:block;touch-action:none;position:relative;z-index:1}
+.overlay{position:absolute;inset:0;z-index:2;pointer-events:none}
+
+.marker{position:absolute;left:0;right:0;pointer-events:none}
+.marker-line{border-top:2px dashed var(--accent);opacity:.85}
+.marker-chip{
+  position:absolute;left:12px;top:-15px;display:flex;align-items:center;gap:7px;
+  background:var(--accent);color:#fff;border-radius:999px;padding:4px 10px;
+  font-size:13px;font-weight:650;pointer-events:auto;cursor:grab;touch-action:none;
+  box-shadow:0 2px 6px rgba(0,0,0,.18)
+}
+.marker-chip.dragging{cursor:grabbing;opacity:.85}
+.marker-grip{opacity:.75;font-size:11px}
+.marker-x{
+  background:rgba(255,255,255,.25);border:0;color:#fff;border-radius:50%;
+  width:17px;height:17px;line-height:1;cursor:pointer;font-size:13px
+}
+
+/* Typed text lives ON the page so it belongs to a band, like ink does. */
+.textlayer{position:absolute;inset:0;z-index:3;pointer-events:none}
+.textlayer.text-active{pointer-events:auto;cursor:text}
+.textblock{
+  position:absolute;left:22px;right:22px;pointer-events:auto;display:flex;
+  align-items:flex-start;gap:5px
+}
+.textblock textarea{
+  flex:1;border:1px dashed transparent;border-radius:7px;background:transparent;
+  font:17px/1.36 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color:var(--ink);padding:3px 5px;resize:none;overflow:hidden;min-height:26px
+}
+.textblock textarea:focus{
+  outline:none;border-color:var(--accent);background:rgba(255,255,255,.6)
+}
+.textblock .tb-x,.textblock .tb-grip{
+  opacity:0;transition:opacity .12s;border:0;background:transparent;
+  color:var(--muted);cursor:pointer;font-size:14px;line-height:1;padding:4px
+}
+.textblock .tb-grip{cursor:grab;touch-action:none}
+.textblock:hover .tb-x,.textblock:hover .tb-grip,
+.textblock:focus-within .tb-x,.textblock:focus-within .tb-grip{opacity:.7}
+.textblock.dragging{opacity:.75}
+
+/* ---- preview ---- */
+.bands{flex:1;overflow:auto;padding:0 16px 20px;display:flex;flex-direction:column;gap:16px}
+.band{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.band-head{
+  display:flex;justify-content:space-between;align-items:center;
+  padding:9px 14px;background:var(--accent-soft);font-weight:650;font-size:14px
+}
+.band-img{display:block;width:100%}
+
+/* ---- notes ---- */
+.note-item{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.note-date{font-size:12px;color:var(--muted);margin-bottom:5px}
+.note-summary{margin-bottom:9px}
+.transcript{
+  white-space:pre-wrap;font-size:14px;background:var(--bg);padding:11px;
+  border-radius:9px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace
+}
+.ink-thumb{width:100%;border:1px solid var(--line);border-radius:9px;margin-top:9px}

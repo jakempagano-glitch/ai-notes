@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Notes">
+<link rel="manifest" href="manifest.json">
+<title>AI Notes — prototype</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<!-- Classic scripts, loaded in dependency order. Not ES modules: browsers block
+     module imports from file:// URLs, which would leave a blank page when the
+     file is opened directly. Order matters. -->
+<script src="js/store.js"></script>
+<script src="js/canvas.js"></script>
+<script src="js/markers.js"></script>
+<script src="js/textblocks.js"></script>
+<script src="js/slice.js"></script>
+<script src="js/mockai.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
