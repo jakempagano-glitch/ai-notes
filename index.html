@@ -8,22 +8,48 @@
 <meta name="apple-mobile-web-app-title" content="Notes">
 <link rel="manifest" href="manifest.json">
 <title>AI Notes — prototype</title>
-<link rel="stylesheet" href="css/app.css">
 </head>
 <body>
 <div id="app"></div>
 
-<!-- Classic scripts, loaded in dependency order. Not ES modules: browsers block
-     module imports from file:// URLs, which would leave a blank page when the
-     file is opened directly. Order matters. -->
-<script src="js/store.js"></script>
-<script src="js/canvas.js"></script>
-<script src="js/markers.js"></script>
-<script src="js/textblocks.js"></script>
-<script src="js/slice.js"></script>
-<script src="js/mockai.js"></script>
-<script src="js/ai.js"></script>
-<script src="js/tour.js"></script>
-<script src="js/app.js"></script>
+<script>
+// Automatic cache busting — nothing to remember on upload.
+//
+// GitHub Pages sets long cache headers, and an installed home-screen app holds
+// files hard, so a fresh upload can appear to change nothing. Stamping each file
+// with the current timestamp makes every load a cache miss, so whatever is in the
+// repo is what runs. Just overwrite the files on GitHub and reload.
+//
+// Loaded from the end of <body> so the #app element exists before app.js runs, and
+// with async = false so the files still execute in dependency order despite being
+// inserted dynamically.
+//
+// Trade-off, stated plainly: this defeats caching entirely, so the app needs a
+// network connection to START (notes already captured are safe in IndexedDB either
+// way). Real offline launching needs a service worker with a proper update flow —
+// that belongs in the native build, not here, where fast iteration matters more.
+(function () {
+  var t = Date.now();
+
+  var css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = 'css/app.css?t=' + t;
+  document.head.appendChild(css);
+
+  var files = [
+    'store', 'canvas', 'markers', 'textblocks',
+    'slice', 'mockai', 'ai', 'tour', 'app'
+  ];
+
+  files.forEach(function (name) {
+    var s = document.createElement('script');
+    s.src = 'js/' + name + '.js?t=' + t;
+    s.async = false;              // keeps execution order
+    document.body.appendChild(s);
+  });
+
+  console.log('AI Notes — loaded fresh at ' + new Date(t).toLocaleTimeString());
+})();
+</script>
 </body>
 </html>

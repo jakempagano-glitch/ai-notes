@@ -74,6 +74,27 @@ Repo → the file you want to change → pencil icon → edit → **Commit chang
 site updates in about a minute. For several files at once, use **Add file → Upload
 files** and overwrite.
 
+### Cache busting is automatic
+
+Nothing to bump. `index.html` loads every script and stylesheet with the current
+timestamp appended, so each load is a cache miss and whatever sits in the repo is
+what runs. Overwrite the files on GitHub, reload, done.
+
+The console prints `AI Notes — loaded fresh at <time>` on every load, so you can
+confirm at a glance which build you're looking at.
+
+**Trade-off:** this defeats caching entirely, so the app needs a connection to
+*start*. Notes already captured are safe in IndexedDB regardless. Proper offline
+launching needs a service worker with a real update flow, which belongs in the
+native build rather than here, where fast iteration matters more.
+
+### If an update still seems to do nothing
+
+1. Confirm the upload landed — check the repo's commit history
+2. Load a file directly (`.../js/ai.js`) to see whether the new code is served
+3. Wait a minute; Pages deploys are not instant
+4. Delete the home-screen icon and re-add it. This always works
+
 ---
 
 ## What to test on the iPad
