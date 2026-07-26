@@ -409,29 +409,194 @@ routes.preview = async () => {
     });
 
     const subjects = await listSubjects();
-    for (const s of p.slices) {
+    const created = [];
+
+    for (let i = 0; i < p.slices.length; i++) {
+      const s = p.slices[i];
+      e.target.textContent = p.slices.length > 1
+        ? `Processing ${i + 1} of ${p.slices.length}…` : 'Processing…';
+
       const subject = subjects.find((x) => x.id === s.subjectId);
       const subs = await listSubcategories(s.subjectId);
-      const result = await ai.processBand({
-        subject, subcategories: subs, typedText: s.typedText,
-      });
-      await saveNote({
+
+      // The note is written BEFORE the API is touched. A failed or offline call can
+      // then only downgrade it to pending — it can never lose the ink.
+      const note = {
         id: uid('note'), pageId, subjectId: s.subjectId, createdAt: Date.now(),
         bandRect: { yStart: s.yStart, yEnd: s.yEnd },
         inkImage: s.dataUrl,
+        typedText: s.typedText || '',
         inputMode: s.typedText ? 'mixed' : 'ink',
-        transcript: result.transcript,
-        summary: result.summary,
-        subcategoryIds: result.subcategoryIds,
-        status: 'processed',
-        userCorrected: false,
-        mock: !!result.mock,
-      });
+        transcript: '', summary: '', subcategoryIds: [],
+        status: 'pending', userCorrected: false, mock: false,
+      };
+      await saveNote(note);
+
+      try {
+        const result = await ai.processBand({
+          subject, subcategories: subs,
+          imageDataUrl: s.dataUrl, typedText: s.typedText,
+        });
+        Object.assign(note, {
+          transcript: result.transcript,
+          summary: result.summary,
+          subcategoryIds: result.subcategoryIds,
+          proposedSubcategory: result.proposedSubcategory || null,
+          status: 'processed',
+          mock: !!result.mock,
+        });
+      } catch (err) {
+        Object.assign(note, {
+          status: 'failed',
+          error: String(err.message || err),
+          summary: navigator.onLine
+            ? 'Not transcribed yet — the last attempt failed. Your writing is safe and it will retry.'
+            : 'Saved offline. It will transcribe automatically when you reconnect.',
+        });
+      }
+      await saveNote(note);
+      created.push(note);
     }
+
     state.pending = null;
+    state.review = created.map((n) => n.id);
+    go('confirm');
+  };
+};
+
+// ---------------------------------------------------------------- confirm --
+// Shows what was filed and lets tags be corrected on the spot. Corrections are the
+// cheapest signal we get about classification quality, so they are recorded.
+
+routes.confirm = async () => {
+  const ids = state.review || [];
+  if (!ids.length) return go('subjects');
+  const notes = (await Promise.all(ids.map((id) => store.get('notes', id)))).filter(Boolean);
+
+  app.innerHTML = '';
+  app.appendChild(el(`
+    <div class="screen">
+      <header class="bar">
+        <span></span>
+        <h1>${notes.length === 1 ? 'Note saved' : `${notes.length} notes saved`}</h1>
+        <button class="btn primary" id="finish">Done</button>
+      </header>
+      <div class="list" id="cards"></div>
+    </div>`));
+
+  const cards = document.getElementById('cards');
+  const subjects = await listSubjects();
+
+  for (const n of notes) {
+    const subject = subjects.find((s) => s.id === n.subjectId);
+    const subs = await listSubcategories(n.subjectId);
+    const card = el(`<div class="note-item">
+      <div class="note-date"></div>
+      ${n.status === 'processed' ? '' :
+        `<div class="pill">${n.status === 'failed'
+          ? 'Not transcribed — will retry' : 'Pending'}</div>`}
+      <div class="note-summary"></div>
+      <div class="tag-label muted small">Filed under — tap to change</div>
+      <div class="tags"></div>
+      <details class="tr-details"><summary>Transcript</summary>
+        <pre class="transcript"></pre></details>
+    </div>`);
+
+    card.querySelector('.note-date').textContent = subject ? subject.name : '';
+    card.querySelector('.note-summary').textContent = n.summary || '(no summary yet)';
+    card.querySelector('.transcript').textContent =
+      n.transcript || '(nothing transcribed yet)';
+
+    const tags = card.querySelector('.tags');
+    if (!subs.length) {
+      tags.appendChild(el(`<span class="muted small">No subcategories yet.</span>`));
+    }
+    for (const sc of subs) {
+      const on = (n.subcategoryIds || []).includes(sc.id);
+      const t = document.createElement('button');
+      t.className = 'tag' + (on ? ' on' : '');
+      t.textContent = sc.name;
+      t.onclick = async () => {
+        const set = new Set(n.subcategoryIds || []);
+        if (set.has(sc.id)) set.delete(sc.id); else set.add(sc.id);
+        n.subcategoryIds = [...set];
+        n.userCorrected = true;
+        t.classList.toggle('on');
+        await saveNote(n);
+      };
+      tags.appendChild(t);
+    }
+
+    // A proposed new subcategory is surfaced for approval, never created silently.
+    if (n.proposedSubcategory) {
+      const row = el(`<div class="proposed">
+        <span></span>
+        <button class="btn ghost small" data-acc>Add it</button>
+        <button class="btn ghost small" data-rej>No thanks</button>
+      </div>`);
+      row.querySelector('span').textContent =
+        `Suggested new subcategory: "${n.proposedSubcategory}"`;
+      row.querySelector('[data-acc]').onclick = async () => {
+        const sc = await store.put('subcategories', {
+          id: uid('sub'), subjectId: n.subjectId,
+          name: n.proposedSubcategory, createdAt: Date.now(), createdBy: 'ai',
+        });
+        n.subcategoryIds = [...(n.subcategoryIds || []), sc.id];
+        n.proposedSubcategory = null;
+        await saveNote(n);
+        routes.confirm();
+      };
+      row.querySelector('[data-rej]').onclick = async () => {
+        n.proposedSubcategory = null;
+        await saveNote(n);
+        row.remove();
+      };
+      card.appendChild(row);
+    }
+
+    cards.appendChild(card);
+  }
+
+  document.getElementById('finish').onclick = () => {
+    state.review = null;
     go('subjects');
   };
 };
+
+// Retry anything that failed or was captured offline. Runs on load and whenever
+// connectivity returns. Notes are never dropped, only retried.
+async function processPending() {
+  if (!navigator.onLine) return;
+  const all = await store.all('notes');
+  const stuck = all.filter((n) => n.status === 'pending' || n.status === 'failed');
+  if (!stuck.length) return;
+
+  const subjects = await listSubjects();
+  for (const n of stuck) {
+    const subject = subjects.find((s) => s.id === n.subjectId);
+    if (!subject) continue;
+    try {
+      const subs = await listSubcategories(n.subjectId);
+      const result = await ai.processBand({
+        subject, subcategories: subs,
+        imageDataUrl: n.inkImage, typedText: n.typedText,
+      });
+      Object.assign(n, {
+        transcript: result.transcript,
+        summary: result.summary,
+        // Never overwrite a correction the user made by hand.
+        subcategoryIds: n.userCorrected ? n.subcategoryIds : result.subcategoryIds,
+        proposedSubcategory: result.proposedSubcategory || null,
+        status: 'processed', mock: !!result.mock, error: null,
+      });
+      await saveNote(n);
+    } catch {
+      // Leave it queued. The next launch or reconnect tries again.
+    }
+  }
+}
+
+window.addEventListener('online', processPending);
 
 // ---------------------------------------------------------------- subject --
 
@@ -525,6 +690,9 @@ routes.subcat = async ({ id }) => {
 // --------------------------------------------------------------- settings --
 
 routes.settings = async () => {
+  const usage = ai.settings.usage();
+  const live = ai.isLive();
+
   app.innerHTML = '';
   app.appendChild(el(`
     <div class="screen">
@@ -532,14 +700,100 @@ routes.settings = async () => {
         <button class="btn ghost" id="back">Back</button>
         <h1>Settings</h1><span></span>
       </header>
-      <div class="pad">
-        <p class="muted">This build uses a <strong>mock AI</strong>. No API key is
-          needed and nothing leaves your device. The Claude client arrives in task 7.</p>
+      <div class="pad settings">
+
+        <div class="status ${live ? 'on' : 'off'}" id="status">
+          ${live
+            ? 'Connected — notes are transcribed by Claude.'
+            : 'No API key — running on the built-in mock. Notes save normally, but transcripts and summaries are placeholders.'}
+        </div>
+
+        <h3>Anthropic API key</h3>
+        <p class="muted small">Get one at console.anthropic.com. You pay Anthropic
+          directly for your own usage.</p>
+        <div class="key-row">
+          <input class="field" id="apiKey" type="password" placeholder="sk-ant-..."
+                 autocomplete="off" spellcheck="false">
+          <button class="btn ghost" id="reveal" type="button">Show</button>
+        </div>
+        <div class="modal-actions" style="justify-content:flex-start">
+          <button class="btn primary" id="saveKey">Validate and save</button>
+          <button class="btn ghost" id="removeKey">Remove key</button>
+        </div>
+        <div id="keyMsg" class="key-msg"></div>
+
+        <p class="muted small warn-box">
+          A key stored in the browser is fine for a personal prototype on your own
+          device. It is <strong>not</strong> suitable for a shipped app — a released
+          version keeps keys in the iOS Keychain or behind a server, never in
+          browser storage.
+        </p>
+
+        <h3>Model</h3>
+        <select class="field" id="model"></select>
+
+        <h3>Usage this device</h3>
+        <p class="muted small" id="usage">
+          ${usage.calls} call${usage.calls === 1 ? '' : 's'} ·
+          ${usage.in.toLocaleString()} input tokens ·
+          ${usage.out.toLocaleString()} output tokens
+        </p>
+        <button class="btn ghost small" id="resetUsage">Reset counter</button>
+
+        <h3>Other</h3>
         <button class="btn ghost" id="tutorial">Replay tutorial</button>
         <button class="btn ghost" id="export">Export all data</button>
         <button class="btn danger" id="clear">Clear all data</button>
       </div>
     </div>`));
+
+  const keyInput = document.getElementById('apiKey');
+  keyInput.value = ai.settings.key();
+
+  const modelSel = document.getElementById('model');
+  ai.models.forEach((m) => {
+    const o = document.createElement('option');
+    o.value = m.id; o.textContent = m.label;
+    if (m.id === ai.settings.model()) o.selected = true;
+    modelSel.appendChild(o);
+  });
+  modelSel.onchange = () => ai.settings.setModel(modelSel.value);
+
+  document.getElementById('reveal').onclick = (e) => {
+    const showing = keyInput.type === 'text';
+    keyInput.type = showing ? 'password' : 'text';
+    e.target.textContent = showing ? 'Show' : 'Hide';
+  };
+
+  const msg = document.getElementById('keyMsg');
+  document.getElementById('saveKey').onclick = async (e) => {
+    const k = keyInput.value.trim();
+    if (!k) { msg.textContent = 'Enter a key first.'; msg.className = 'key-msg bad'; return; }
+    e.target.disabled = true;
+    msg.textContent = 'Checking…';
+    msg.className = 'key-msg';
+    const r = await ai.validateKey(k);
+    e.target.disabled = false;
+    if (r.ok) {
+      msg.textContent = 'Key works. Transcription is live.';
+      msg.className = 'key-msg good';
+      setTimeout(() => go('settings'), 700);
+    } else {
+      msg.textContent = r.status === 401
+        ? 'Rejected — that key is not valid.'
+        : `Failed: ${r.error}`;
+      msg.className = 'key-msg bad';
+    }
+  };
+
+  document.getElementById('removeKey').onclick = () => {
+    ai.settings.clearKey();
+    go('settings');
+  };
+  document.getElementById('resetUsage').onclick = () => {
+    ai.settings.resetUsage();
+    go('settings');
+  };
 
   document.getElementById('back').onclick = () => go('subjects');
   document.getElementById('tutorial').onclick = () => Tour.restart();
@@ -560,3 +814,4 @@ routes.settings = async () => {
 };
 
 render();
+processPending();   // pick up anything left queued from a previous session
