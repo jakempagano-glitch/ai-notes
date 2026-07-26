@@ -9,6 +9,8 @@ class InkCanvas {
     this.current = null;
     this.mode = 'pen';           // 'pen' | 'eraser'
     this.color = '#12203a';
+    this.weight = 1;             // nib size multiplier
+    this.eraserSize = 24;
     this.pencilSeen = false;     // adaptive palm rejection
     this.height = pageHeight;
 
@@ -67,7 +69,9 @@ class InkCanvas {
       this.canvas.setPointerCapture(e.pointerId);
       this.current = {
         id: 'st_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        mode: this.mode, color: this.color, pts: [this._pt(e)],
+        mode: this.mode, color: this.color,
+        weight: this.weight, eraserSize: this.eraserSize,
+        pts: [this._pt(e)],
       };
       e.preventDefault();
     };
@@ -116,10 +120,14 @@ class InkCanvas {
       ctx.globalCompositeOperation = 'source-over';
       ctx.strokeStyle = stroke.color;
     }
+    const w = stroke.weight || 1;
     const start = incremental ? Math.max(1, pts.length - 3) : 1;
     for (let i = start; i < pts.length; i++) {
       const a = pts[i - 1], b = pts[i];
-      const width = stroke.mode === 'eraser' ? 22 : 1.1 + b.p * 3.2;
+      // Pressure still modulates the nib, but the chosen weight sets the range.
+      const width = stroke.mode === 'eraser'
+        ? (stroke.eraserSize || 24)
+        : (0.7 + b.p * 2.4) * w;
       ctx.lineWidth = width;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
@@ -141,6 +149,7 @@ class InkCanvas {
 
   setMode(m) { this.mode = m; }
   setColor(c) { this.color = c; this.mode = 'pen'; }
+  setWeight(w) { this.weight = w; }
 
   // Flatten ink onto a paper-coloured background for export.
   // `overlayDraw` lets the text layer paint typed blocks into the same image.

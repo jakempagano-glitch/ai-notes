@@ -32,7 +32,6 @@ Drag in the **contents** of the `notes-app` folder — not the folder itself:
 index.html
 manifest.json
 README.md
-.nojekyll
 css/          (whole folder)
 js/           (whole folder)
 ```
@@ -42,9 +41,11 @@ into the browser keeps it intact.
 
 Then click **Commit changes**.
 
-> If `.nojekyll` doesn't appear in Finder, press `Cmd + Shift + .` to show hidden
-> files. It tells GitHub to serve the files as-is rather than running them through a
-> blog engine.
+> **`.nojekyll` is not needed.** GitHub's Jekyll step only skips files and folders
+> whose names begin with an underscore or a dot, and none here do. Ignore the hidden
+> `.nojekyll` file in this folder — it does nothing for this project. If you ever want
+> one, make it on GitHub directly: **Add file → Create new file**, name it
+> `.nojekyll`, leave it empty, commit. No hidden-file wrangling in Finder.
 
 ### 4. Turn on Pages
 1. Repo **Settings** → **Pages** (left sidebar)
